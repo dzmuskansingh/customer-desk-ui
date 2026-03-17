@@ -1,10 +1,11 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import DashboardLayout from './DashboardLayout';
+import { makeAuthenticatedRequest, logout } from '../../utils/auth';
 
 const API_BASE_URL = 'http://localhost:8080/api/userPrivelege';
 
 const UserPrivilege = () => {
-    const userRole = localStorage.getItem('userRole') || 'Administrative User';
+    const userRole = localStorage.getItem('userRole') || 'Standard User';
     const isAdmin = userRole === 'Administrative User';
 
     const [filter, setFilter] = useState('');
@@ -58,13 +59,17 @@ const UserPrivilege = () => {
         try {
             setLoading(true);
             setError('');
-            const response = await fetch(`${API_BASE_URL}/users?page=${pageIndex}&size=${pageSize}`);
-            if (!response.ok) throw new Error('Failed to fetch users');
+            const response = await makeAuthenticatedRequest(`${API_BASE_URL}/users?page=${pageIndex}&size=${pageSize}`);
             const data = await response.json();
             setRows(data.content || []);
             setTotalPages(data.totalPages || 0);
             setTotalRows(data.totalElements || 0);
         } catch (err) {
+            if (err.message.includes('Session expired')) {
+                logout();
+                window.location.href = '/';
+                return;
+            }
             setSnackbarMessage(err.message);
             setSnackbarType('error');
             setTimeout(() => setSnackbarMessage(''), 3000);
@@ -77,19 +82,18 @@ const UserPrivilege = () => {
         try {
             setLoading(true);
             setError('');
-            const response = await fetch(`${API_BASE_URL}/addDashbordUser`, {
+            const response = await makeAuthenticatedRequest(`${API_BASE_URL}/addDashboardUser`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(userData),
             });
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => ({}));
-                const errorMessage = errorData.message || errorData.error || response.statusText || 'Failed to create user';
-                throw new Error(errorMessage);
-            }
             await fetchUsers();
             return true;
         } catch (err) {
+            if (err.message.includes('Session expired')) {
+                logout();
+                window.location.href = '/';
+                return false;
+            }
             setSnackbarMessage(err.message);
             setSnackbarType('error');
             setTimeout(() => setSnackbarMessage(''), 3000);
@@ -103,19 +107,18 @@ const UserPrivilege = () => {
         try {
             setLoading(true);
             setError('');
-            const response = await fetch(`${API_BASE_URL}/user?email=${encodeURIComponent(email)}`, {
+            const response = await makeAuthenticatedRequest(`${API_BASE_URL}/user?email=${encodeURIComponent(email)}`, {
                 method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(userData),
             });
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => ({}));
-                const errorMessage = errorData.message || errorData.error || response.statusText || 'Failed to update user';
-                throw new Error(errorMessage);
-            }
             await fetchUsers();
             return true;
         } catch (err) {
+            if (err.message.includes('Session expired')) {
+                logout();
+                window.location.href = '/';
+                return false;
+            }
             setSnackbarMessage(err.message);
             setSnackbarType('error');
             setTimeout(() => setSnackbarMessage(''), 3000);
@@ -129,17 +132,17 @@ const UserPrivilege = () => {
         try {
             setLoading(true);
             setError('');
-            const response = await fetch(`${API_BASE_URL}/user?email=${encodeURIComponent(email)}`, {
+            const response = await makeAuthenticatedRequest(`${API_BASE_URL}/user?email=${encodeURIComponent(email)}`, {
                 method: 'DELETE',
             });
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => ({}));
-                const errorMessage = errorData.message || errorData.error || response.statusText || 'Failed to delete user';
-                throw new Error(errorMessage);
-            }
             await fetchUsers();
             return true;
         } catch (err) {
+            if (err.message.includes('Session expired')) {
+                logout();
+                window.location.href = '/';
+                return false;
+            }
             setSnackbarMessage(err.message);
             setSnackbarType('error');
             setTimeout(() => setSnackbarMessage(''), 3000);

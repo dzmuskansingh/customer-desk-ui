@@ -6,6 +6,10 @@ const UserProfile = () => {
     const [isOpen, setIsOpen] = useState(false);
     const dropdownRef = useRef(null);
 
+    // Get user info from localStorage
+    const userName = localStorage.getItem('userName') || 'User';
+    const userEmail = localStorage.getItem('userEmail') || 'user@example.com';
+
     const toggleDropdown = (e) => {
         e.stopPropagation();
         setIsOpen(!isOpen);
@@ -40,8 +44,8 @@ const UserProfile = () => {
             {isOpen && (
                 <div className="user-dropdown">
                     <div className="user-info">
-                        <div className="user-name">John Doe</div>
-                        <div className="user-email">john.doe@proofpoint.com</div>
+                        <div className="user-name">{userName}</div>
+                        <div className="user-email">{userEmail}</div>
                     </div>
                     <Logout onClose={closeDropdown} />
                 </div>

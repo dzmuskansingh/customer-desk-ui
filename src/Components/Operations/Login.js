@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { setAccessToken, getRefreshToken } from '../../utils/auth';
 import '../../css/operation.css';
 
 const Login = function(){
@@ -16,80 +17,45 @@ const Login = function(){
     const [userData, setUserData] = useState(null); // Store user data from API
     const navigate = useNavigate();
 
-    // Mock API response - Replace with real API in future
-    const mockApiResponse = {
-        "content": [
-            {
-                "id": 7,
-                "email": "admin@gmail.com",
-                "customerDashboardAccess": "Y",
-                "accessType": "Administrative User",
-                "Registered": true,
-                "first_name": "",
-                "last_name": "",
-                "password": "admin123"
-            },
-            {
-                "id": 8,
-                "email": "muskan@123.com",
-                "customerDashboardAccess": "N",
-                "accessType": "Standard User",
-                "Registered": false,
-                "first_name": "",
-                "last_name": "",
-                "password": ""
-            }
-        ],
-        "pageable": {
-            "pageNumber": 0,
-            "pageSize": 10,
-            "sort": {
-                "empty": true,
-                "sorted": false,
-                "unsorted": true
-            },
-            "offset": 0,
-            "unpaged": false,
-            "paged": true
-        },
-        "totalPages": 1,
-        "totalElements": 2,
-        "last": true,
-        "size": 10,
-        "number": 0,
-        "sort": {
-            "empty": true,
-            "sorted": false,
-            "unsorted": true
-        },
-        "numberOfElements": 2,
-        "first": true,
-        "empty": false
-    };
 
-    // Mock API call - Replace with real API in future
+    // Real API call to check if user exists
     const checkUserExists = async (email) => {
         setLoading(true);
         setError('');
         
         try {
-            // Simulate API delay
-            await new Promise(resolve => setTimeout(resolve, 1000));
+            const response = await fetch(`http://localhost:8080/api/email/check?email=${encodeURIComponent(email)}`);
             
-            // TODO: Replace with real API call
-            // const response = await fetch(`http://localhost:8080/api/users/check?email=${email}`);
-            // const data = await response.json();
+            if (!response.ok) {
+                throw new Error('Failed to validate user. Please try again.');
+            }
             
-            // Using mock data for now
-            const user = mockApiResponse.content.find(u => u.email.toLowerCase() === email.toLowerCase());
+            const data = await response.json();
             
-            if (user) {
+            // Handle different response formats
+            if (data.message === "do not exist") {
+                // User doesn't exist
+                return {
+                    exists: false,
+                    registered: false,
+                    userData: null
+                };
+            } else if (data.registered === true) {
+                // User is registered
                 return {
                     exists: true,
-                    registered: user.Registered,
-                    userData: user
+                    registered: true,
+                    userData: data
+                };
+            } else if (data.registered === false) {
+                // User exists but not registered
+                return {
+                    exists: true,
+                    registered: false,
+                    userData: data
                 };
             } else {
+                // Default case - assume user doesn't exist
                 return {
                     exists: false,
                     registered: false,
@@ -138,7 +104,7 @@ const Login = function(){
     };
 
     // Handle password submission
-    const handlePasswordSubmit = (e) => {
+    const handlePasswordSubmit = async (e) => {
         e.preventDefault();
         
         if (!password.trim()) {
@@ -146,23 +112,83 @@ const Login = function(){
             return;
         }
 
-        if (userData) {
-            // User exists in database
-            if (password === userData.password) {
-                localStorage.setItem('userRole', userData.accessType);
-                localStorage.setItem('userEmail', userData.email);
-                navigate('/home');
-            } else {
-                setError('Invalid username or password');
+        setLoading(true);
+        setError('');
+
+        try {
+            // Use proper login API
+            const response = await fetch('http://localhost:8080/api/auth/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    email: username,
+                    password: password
+                })
+            });
+
+            if (!response.ok) {
+                throw new Error('Invalid email or password');
             }
-        } else {
-            // User doesn't exist in database
-            setError('Invalid username or password');
+
+            const data = await response.json();
+            
+            // Store JWT tokens securely
+            setAccessToken(data.token);
+            
+            // Store refresh token as secure cookie
+            if (data.refreshToken) {
+                const isSecure = window.location.protocol === 'https:';
+                document.cookie = `refreshToken=${data.refreshToken}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800`; // 7 days
+            }
+            
+            // Fetch user details using the authenticated token
+            try {
+                
+                const userResponse = await fetch(`http://localhost:8080/api/userPrivelege/user/userid?email=${encodeURIComponent(username)}`, {
+                    headers: {
+                        'Authorization': `Bearer ${data.token}`,
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                if (userResponse.ok) {
+                    const userData = await userResponse.json();
+                    
+                    // Store user details in localStorage (non-sensitive data only)
+                    localStorage.setItem('userEmail', userData.email);
+                    localStorage.setItem('userRole', userData.accessType || 'Standard User');
+                    localStorage.setItem('userName', `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || 'User');
+                    localStorage.setItem('firstName', userData.firstName || '');
+                    localStorage.setItem('lastName', userData.lastName || '');
+                    localStorage.setItem('customerDashboardAccess', userData.customerDashboardAccess || 'N');
+                } else {
+                    console.error('Failed to fetch user details:', userResponse.status);
+                    const errorText = await userResponse.text();
+                    console.error('Error response:', errorText);
+                    
+                    // Fallback if user details fetch fails
+                    localStorage.setItem('userEmail', data.email || username);
+                    localStorage.setItem('userRole', userData?.accessType || 'Standard User');
+                    localStorage.setItem('userName', 'User');
+                }
+            } catch (error) {
+                // Fallback if user details fetch fails
+                console.error('Failed to fetch user details:', error);
+                localStorage.setItem('userEmail', data.email || username);
+                localStorage.setItem('userRole', userData?.accessType || 'Standard User');
+                localStorage.setItem('userName', 'User');
+            }
+            
+            navigate('/home');
+        } catch (err) {
+            setError('Invalid email or password');
+        } finally {
+            setLoading(false);
         }
     };
 
     // Handle registration submission
-    const handleRegisterSubmit = (e) => {
+    const handleRegisterSubmit = async (e) => {
         e.preventDefault();
         
         if (!firstName.trim()) {
@@ -190,34 +216,43 @@ const Login = function(){
             return;
         }
 
-        if (!otp.trim()) {
-            setError('OTP is required');
-            return;
-        }
-
-        // TODO: Replace with real API call for registration
-        // const response = await fetch('http://localhost:8080/api/users/register', {
-        //     method: 'POST',
-        //     headers: { 'Content-Type': 'application/json' },
-        //     body: JSON.stringify({
-        //         email: username,
-        //         firstName,
-        //         lastName,
-        //         password,
-        //         otp
-        //     })
-        // });
-
-        // Simulate successful registration
-        alert('Registration successful! Please login with your credentials.');
-        setCurrentStep('username');
-        setUsername('');
-        setFirstName('');
-        setLastName('');
-        setPassword('');
-        setConfirmPassword('');
-        setOtp('');
+        setLoading(true);
         setError('');
+
+        try {
+            // Use the registration complete endpoint for existing users
+            const response = await fetch('http://localhost:8080/api/registration/complete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    email: username,
+                    firstName,
+                    lastName,
+                    password
+                })
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json().catch(() => ({}));
+                const errorMessage = errorData.message || errorData.error || 'Registration failed. Please try again.';
+                throw new Error(errorMessage);
+            }
+
+            // Registration successful - navigate to login
+            alert('Registration successful! Please login with your credentials.');
+            setCurrentStep('username');
+            setUsername('');
+            setFirstName('');
+            setLastName('');
+            setPassword('');
+            setConfirmPassword('');
+            setOtp('');
+            setError('');
+        } catch (err) {
+            setError(err.message || 'Registration failed. Please try again.');
+        } finally {
+            setLoading(false);
+        }
     };
 
     // Handle forgot password
@@ -367,18 +402,7 @@ const Login = function(){
                 />
             </div>
             
-            <div className="form-group">
-                <label htmlFor="otp">Email OTP:</label>
-                <input
-                    type="text"
-                    id="otp"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                    className="form-input"
-                    placeholder="Enter OTP sent to your email"
-                />
-            </div>
-            
+                        
             <button type="submit" className="login-button">
                 Register
             </button>
