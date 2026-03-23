@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { setAccessToken, getRefreshToken } from '../../utils/auth';
 import '../../css/operation.css';
@@ -16,6 +16,107 @@ const Login = function(){
     const [loading, setLoading] = useState(false);
     const [userData, setUserData] = useState(null); // Store user data from API
     const navigate = useNavigate();
+
+    // OTP verification states
+    const [otpSent, setOtpSent] = useState(false);
+    const [otpVerified, setOtpVerified] = useState(false);
+    const [otpInput, setOtpInput] = useState('');
+    const [otpCountdown, setOtpCountdown] = useState(0);
+    const [otpSending, setOtpSending] = useState(false);
+    const [otpValidating, setOtpValidating] = useState(false);
+
+    // Countdown timer effect
+    useEffect(() => {
+        let timer;
+        if (otpCountdown > 0) {
+            timer = setTimeout(() => {
+                setOtpCountdown(otpCountdown - 1);
+            }, 1000);
+        }
+        return () => clearTimeout(timer);
+    }, [otpCountdown]);
+
+    // Send OTP function
+    const sendOtp = async () => {
+        if (!username) {
+            setError('Please enter your email address first');
+            return;
+        }
+
+        setOtpSending(true);
+        setError('');
+
+        try {
+            const response = await fetch('http://localhost:8080/api/otp/send', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    email: username
+                })
+            });
+
+            if (!response.ok) {
+                throw new Error('Failed to send OTP. Please try again.');
+            }
+
+            const data = await response.json();
+            setOtpSent(true);
+            setOtpCountdown(60); // 1 minute countdown
+            setError('');
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setOtpSending(false);
+        }
+    };
+
+    // Validate OTP function
+    const validateOtp = async () => {
+        if (!otpInput || otpInput.length === 0) {
+            setError('Please enter the OTP code');
+            return;
+        }
+
+        setOtpValidating(true);
+        setError('');
+
+        try {
+            const response = await fetch('http://localhost:8080/api/otp/verify', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    email: username,
+                    otpCode: otpInput
+                })
+            });
+
+            if (!response.ok) {
+                throw new Error('Invalid OTP. Please try again.');
+            }
+
+            const data = await response.json();
+            setOtpVerified(true);
+            setError('');
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setOtpValidating(false);
+        }
+    };
+
+    // Reset OTP states when email changes
+    const handleEmailChange = (e) => {
+        setUsername(e.target.value);
+        setOtpSent(false);
+        setOtpVerified(false);
+        setOtpInput('');
+        setOtpCountdown(0);
+        setError('');
+    };
 
 
     // Real API call to check if user exists
@@ -266,11 +367,16 @@ const Login = function(){
         setCurrentStep('username');
         setUsername('');
         setPassword('');
-        setConfirmPassword('');
         setFirstName('');
         setLastName('');
+        setConfirmPassword('');
         setOtp('');
         setError('');
+        // Reset OTP states
+        setOtpSent(false);
+        setOtpVerified(false);
+        setOtpInput('');
+        setOtpCountdown(0);
         setUserData(null);
     };
 
@@ -283,7 +389,7 @@ const Login = function(){
                     type="text"
                     id="username"
                     value={username}
-                    onChange={(e) => setUsername(e.target.value)}
+                    onChange={handleEmailChange}
                     className="form-input"
                     placeholder="Enter your email"
                     disabled={loading}
@@ -402,9 +508,50 @@ const Login = function(){
                 />
             </div>
             
-                        
-            <button type="submit" className="login-button">
-                Register
+            {/* OTP Verification Section */}
+            <div className="form-group">
+                <label htmlFor="otp">Email Verification (OTP):</label>
+                <div className="otp-container">
+                    <input
+                        type="text"
+                        id="otp"
+                        value={otpInput}
+                        onChange={(e) => setOtpInput(e.target.value.toUpperCase().slice(0, 6))}
+                        className="form-input otp-input"
+                        placeholder="Enter 6-character OTP"
+                        maxLength={6}
+                        disabled={otpVerified}
+                    />
+                    <button
+                        type="button"
+                        onClick={sendOtp}
+                        disabled={otpSending || otpCountdown > 0 || !username || otpVerified}
+                        className="otp-button send-otp-btn"
+                    >
+                        {otpSending ? 'Sending...' : otpCountdown > 0 ? `Resend (${otpCountdown}s)` : 'Send OTP'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={validateOtp}
+                        disabled={otpValidating || !otpInput || otpInput.length < 1 || otpVerified}
+                        className="otp-button validate-otp-btn"
+                    >
+                        {otpValidating ? 'Validating...' : otpVerified ? '✓ Verified' : 'Validate'}
+                    </button>
+                </div>
+                {otpVerified && (
+                    <div className="otp-success-message">
+                        ✓ Email verified successfully
+                    </div>
+                )}
+            </div>
+            
+            <button 
+                type="submit" 
+                className="login-button"
+                disabled={!otpVerified || loading}
+            >
+                {loading ? 'Registering...' : 'Register'}
             </button>
         </form>
     );
